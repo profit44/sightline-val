@@ -1,0 +1,39 @@
+# Sky's The Limit 2026 hackathon data: licensed, must not be committed
+grid-data/
+stl-hackathon-2026-grid-starter/
+*.zst
+*.jsonl
+# Decompressed copies or extracts built from the data
+*.parquet
+*.sqlite
+*.duckdb
+data/raw/
+data/cache/
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+
+# IDE / OS
+.idea/**/workspace.xml
+.idea/**/tasks.xml
+.idea/**/usage.statistics.xml
+.idea/**/shelf/
+.DS_Store
+.env
+.env.*
+
+# TypeScript incremental cache
+*.tsbuildinfo
+
+# Vercel
+.vercel
+web/.vercel

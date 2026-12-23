@@ -1,0 +1,36 @@
+// usage: node shots.mjs  (needs chrome --remote-debugging-port=9334)
+import fs from "node:fs";
+const port = 9334;
+const pages = await (await fetch("http://127.0.0.1:" + port + "/json")).json();
+const page = pages.find((p) => p.type === "page");
+const ws = new WebSocket(page.webSocketDebuggerUrl);
+let id = 0; const pending = new Map(); const events = [];
+const send = (method, params = {}) => new Promise((res) => { const i = ++id; pending.set(i, res); ws.send(JSON.stringify({ id: i, method, params })); });
+ws.onmessage = (e) => { const m = JSON.parse(e.data); if (m.id && pending.has(m.id)) { pending.get(m.id)(m); pending.delete(m.id); } else if (m.method) events.push(m); };
+await new Promise((r) => (ws.onopen = r));
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const ev = async (expr) => (await send("Runtime.evaluate", { expression: expr, returnByValue: true, awaitPromise: true })).result?.result?.value;
+const click = (text) => ev("[...document.querySelectorAll('button')].find(b => b.innerText.trim().startsWith(" + JSON.stringify(text) + "))?.click(); true");
+const shot = async (name) => { const r = await send("Page.captureScreenshot", { format: "png", captureBeyondViewport: true }); fs.writeFileSync("/workspace/cloud9/sightline-val/screenshots/" + name + ".png", Buffer.from(r.result.data, "base64")); };
+await send("Page.enable"); await send("Runtime.enable"); await send("Log.enable");
+await send("Emulation.setDeviceMetricsOverride", { width: 1600, height: 1100, deviceScaleFactor: 1, mobile: false });
+await send("Page.navigate", { url: "http://localhost:3123/" });
+await sleep(4000);
+const perf = await ev("JSON.stringify(performance.getEntriesByType('resource').filter(e=>e.name.includes('/data/')).map(e=>[e.name.split('/data/')[1], Math.round(e.duration), e.decodedBodySize, e.transferSize]))");
+console.log("resources", perf);
+await shot("01_utility");
+await click("Team vs Opponent"); await sleep(1500); await shot("02_compare_teams");
+await click("Attack vs Defense"); await sleep(1200); await shot("03_compare_sides");
+// hover tooltip
+await send("Input.dispatchMouseEvent", { type: "mouseMoved", x: 560, y: 700 }); await sleep(500); await shot("03b_hover");
+await click("Operator Profiler"); await sleep(1500); await shot("04_operator");
+await click("Cloud9 GC vs FlyQuest Red"); await sleep(1500); await shot("05_preset_fq_utility");
+await click("Anti-Strat Dossier"); await sleep(1200); await shot("06_dossier_fq");
+await click("Cloud9 vs G2"); await sleep(800); await click("Anti-Strat Dossier"); await sleep(1000); await shot("07_dossier_g2");
+await click("C9 Self-Scout"); await sleep(1000); await shot("08_self_scout");
+await click("Teams & Methodology"); await sleep(1200); await shot("09_teams");
+const errs = events.filter((e) => e.method === "Runtime.exceptionThrown" || (e.method === "Log.entryAdded" && e.params.entry.level === "error")).map((e) => JSON.stringify(e.params).slice(0, 300));
+console.log("errors", errs.length, errs.slice(0, 5));
+const txt = await ev("document.body.innerText.slice(0, 300)");
+console.log(txt);
+ws.close(); process.exit(0);
