@@ -9,8 +9,8 @@ Sightline turns the official GRID VALORANT feeds and ability-position supplement
 3. **Anti-Strat & Self-Scouting Dossier** — "How to beat [opponent]" cards for every real Cloud9 / Cloud9 GC matchup, a self-scout panel of Cloud9's own predictable tendencies, deep links into the heatmap and Operator views, and a one-click **Export Pre-Match Brief** (Markdown, or print).
 4. **Team Explorer & Methodology** — all 160 teams with map pools, attack/defense splits, economy conversion, signature comps, plus full data provenance and data-quality notes.
 
-**Live demo:** _to be added after Vercel deployment_
-**Demo video:** _to be added after YouTube upload_
+**Live demo:** https://sightline-val.vercel.app
+**Demo video:** _YouTube link will be added after upload_
 
 ## Screenshots
 
