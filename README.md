@@ -10,7 +10,7 @@ Sightline turns the official GRID VALORANT feeds and ability-position supplement
 4. **Team Explorer & Methodology** — all 160 teams with map pools, attack/defense splits, economy conversion, signature comps, plus full data provenance and data-quality notes.
 
 **Live demo:** https://sightline-val.vercel.app
-**Demo video:** _YouTube link will be added after upload_
+**Demo video:** https://youtu.be/4EeI3xVWTYM
 
 ## Screenshots
 
