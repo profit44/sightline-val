@@ -6,11 +6,32 @@ Sightline turns the official GRID VALORANT feeds and ability-position supplement
 
 1. **Utility Heatmap Engine (Blueprint 1)** — 24×24 thermal density maps of ability casts per map, with k-means spike-plant Site A/B/C markers and zone rings. Category pills follow the submission order (Placeable → Recon → Smokes → Stall/Molly → Flashes → All). Filters: team (Cloud9 / Cloud9 GC pinned), map, side, agent, player, ability, patch. Compare mode: Attack vs Defense, or Team vs Opponent side by side.
 2. **Operator Tendency & Sniper Profiler (Blueprint 2)** — possession rates with exact *X/Y rounds*, primary-sniper concentration (e.g. OXY 97/102 of Cloud9 Operator rounds; Cloud9 GC marceline 59 / yunie 19), aggressive vs passive defensive setups, buy-type and map breakdowns, holder-shift tracker, and a searchable leaderboard of all 160 teams / 446 Operator-holding players with a minimum-rounds slider.
-3. **Anti-Strat & Self-Scouting Dossier** — "How to beat [opponent]" cards for every real Cloud9 / Cloud9 GC matchup, a self-scout panel of Cloud9's own predictable tendencies, deep links into the heatmap and Operator views, and a one-click **Export Pre-Match Brief** (Markdown, or print).
+3. **Anti-Strat & Self-Scouting Dossier** — "How to beat [opponent]" cards for every real Cloud9 / Cloud9 GC matchup, a self-scout panel of Cloud9's own predictable tendencies, deep links into the heatmap and Operator views, and a one-click **Export Pre-Match Brief** (Markdown, or print). Cards carry explicit statistical caveats: a side gap whose 95% Wilson intervals overlap is flagged as "not statistically clear", a lower side that still wins ≥50% of its rounds is flagged as a relative difference only, and small samples are marked descriptive.
 4. **Team Explorer & Methodology** — all 160 teams with map pools, attack/defense splits, economy conversion, signature comps, plus full data provenance and data-quality notes.
 
-**Live demo:** https://sightline-val.vercel.app
-**Demo video:** https://youtu.be/4EeI3xVWTYM
+| | |
+|---|---|
+| **Live demo** | https://sightline-val.vercel.app |
+| **60-second judge walkthrough** | https://sightline-val.vercel.app/?tour=1 |
+| **Demo video (YouTube)** | https://youtu.be/4EeI3xVWTYM |
+| **AI workflow story (bonus prize)** | [AI_SHOWCASE.md](AI_SHOWCASE.md) |
+| **Methodology** | [METHODOLOGY.md](METHODOLOGY.md) |
+
+## 60-second judge walkthrough
+
+Open **https://sightline-val.vercel.app/?tour=1** (or click **Start walkthrough** on the landing page) and press **Next**. Every view is also linkable:
+
+| Step | What to look at | Direct link |
+|---|---|---|
+| 1 | Cloud9 placeable utility on Haven, 24×24 grid with Site A/B/C rings | https://sightline-val.vercel.app/?tour=1&step=1 |
+| 2 | Cloud9 vs NRG: Team vs Opponent utility side by side + ability-mix difference | https://sightline-val.vercel.app/?preset=nrg |
+| 3 | NRG Operator tendency: possession X/Y rounds, holders, defensive setup | https://sightline-val.vercel.app/?preset=nrg&view=operator |
+| 4 | "How to beat NRG" anti-strat cards with sample sizes and caveats, plus Cloud9 self-scout | https://sightline-val.vercel.app/?preset=nrg&view=dossier |
+| 5 | Pre-match brief preview (export as Markdown or print) | https://sightline-val.vercel.app/?tour=1&step=5 |
+| 6 | Game Changers: Cloud9 GC vs FlyQuest Red on Lotus | https://sightline-val.vercel.app/?preset=fq |
+| 7 | 160-team explorer, provenance and data-quality notes | https://sightline-val.vercel.app/?view=teams |
+
+Other presets: [`?preset=g2`](https://sightline-val.vercel.app/?preset=g2), [`?preset=sen`](https://sightline-val.vercel.app/?preset=sen), [`?preset=self`](https://sightline-val.vercel.app/?preset=self).
 
 ## Screenshots
 
@@ -19,6 +40,27 @@ Sightline turns the official GRID VALORANT feeds and ability-position supplement
 | ![Utility](screenshots/01_utility.png) | ![Operator](screenshots/04_operator.png) | ![Dossier](screenshots/06_dossier_fq.png) |
 
 More: `screenshots/02_compare_teams.png`, `screenshots/05_preset_fq_utility.png`, `screenshots/08_self_scout.png`, `screenshots/09_teams.png`.
+
+## Architecture
+
+```
+GRID feeds + ability supplements (.zst / .jsonl, licensed, never committed)
+        │
+        ▼
+pipeline/extract_valorant.py   6-worker ProcessPoolExecutor → data/aggregates/*.json
+        │                      (teams, operator profiles, scouting insights, 24×24 heatmap grids, meta)
+        ▼
+pipeline/prepare_web_data.py   copies aggregates to web/public/data, splits heatmaps into per-map chunks
+        │
+        ▼
+web/  Next.js 16 + TypeScript + Tailwind 4 (static, deployed on Vercel)
+      ├─ UtilityView    sums sparse heatmap slices for any filter combination, loads one map chunk at a time
+      ├─ OperatorView   Blueprint 2 profiler + global sniper leaderboard
+      ├─ DossierView    anti-strat cards, self-scout, Markdown brief export / print
+      ├─ TeamsView      160-team explorer + methodology
+      └─ lib/judge.ts   judge presets, ?preset=&view=&tour= deep links, walkthrough steps
+         lib/rigor.ts   Wilson intervals + statistical caveats shown on cards and in the brief
+```
 
 ## Repository layout
 
@@ -29,6 +71,7 @@ data/aggregates/               compact aggregates (counts, rates, density grids)
 web/                           Next.js 16 (App Router, TypeScript, Tailwind CSS 4)
 web/public/data/heatmaps/      one chunk per map + index.json (loaded on demand)
 web/tests/aggregates.test.ts   data integrity + helper math tests
+web/tests/judge_rigor.test.ts  anti-strat count cross-checks, Wilson intervals, caveats, presets, deep links
 .idea/runConfigurations/       PyCharm run configuration "Extract VALORANT Aggregates"
 ```
 
@@ -59,7 +102,8 @@ The aggregates and web data chunks are already included, so this step is only ne
 ```bash
 cd web
 npm install
-npm test          # 14 data-integrity and helper tests
+npm test          # data-integrity, analytics cross-check, judge preset and deep-link tests
+npm run lint
 npm run dev       # http://localhost:3000
 # or production:
 npm run build && npm run start

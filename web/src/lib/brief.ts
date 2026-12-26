@@ -1,5 +1,6 @@
 import type { AntiStrat, Insight, OpTeam, ScoutingSide, Team } from "./types";
 import { BUY_LABEL, cap, frac, pct } from "./format";
+import { headToHeadNote, insightCaveats } from "./rigor";
 
 export const INSIGHT_LABEL: Record<string, string> = {
   map_pool: "Map pool",
@@ -29,9 +30,11 @@ export interface BriefInput {
   side: ScoutingSide;
   opponent: AntiStrat | null;
   generatedAt: string;
+  /** Opponent team record, used to add statistical caveats to the counter-strategy cards. */
+  opponentTeam?: Team;
 }
 
-export function buildBrief({ focus, focusOps, side, opponent, generatedAt }: BriefInput): string {
+export function buildBrief({ focus, focusOps, side, opponent, generatedAt, opponentTeam }: BriefInput): string {
   const L: string[] = [];
   const opp = opponent;
   L.push("# Sightline Pre-Match Brief — " + focus.name + (opp ? " vs " + opp.opponent : " · Self-Scout"));
@@ -65,7 +68,11 @@ export function buildBrief({ focus, focusOps, side, opponent, generatedAt }: Bri
     opp.recommendations.forEach((r, i) => {
       L.push((i + 1) + ". **" + (INSIGHT_LABEL[r.type] ?? r.type) + (r.map ? " — " + cap(r.map) : "") + "**: " + r.text + " _(n = " + r.n + ")_");
       if (INSIGHT_ACTION[r.type]) L.push("   - Coaching note: " + INSIGHT_ACTION[r.type]);
+      const sides = opponentTeam ? { attack: opponentTeam.attack.win_rate, defense: opponentTeam.defense.win_rate } : undefined;
+      for (const c of insightCaveats(r, sides)) L.push("   - Caveat: " + c);
     });
+    const h2h = headToHeadNote(opp.head_to_head.maps);
+    if (h2h) L.push("_" + h2h + "_");
     L.push("");
   }
   L.push("## Self-scout: " + focus.name + " tendencies to disguise");

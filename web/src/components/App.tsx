@@ -1,14 +1,16 @@
 "use client";
 
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { useCoreData } from "@/lib/data";
 import { fmtInt } from "@/lib/format";
 import UtilityView, { type UtilityPreset } from "@/components/UtilityView";
 import OperatorView, { type OperatorPreset } from "@/components/OperatorView";
 import DossierView, { type DossierPreset } from "@/components/DossierView";
 import TeamsView from "@/components/TeamsView";
-
-type View = "utility" | "operator" | "dossier" | "teams";
+import { JudgeIntro, JudgeTourBar } from "@/components/JudgeTour";
+import {
+  TOUR_STEPS, buildRoute, defaultViewFor, parseRoute, parseTourStep, presetByKey, type PresetKey, type View,
+} from "@/lib/judge";
 
 const TABS: { id: View; label: string; sub: string }[] = [
   { id: "utility", label: "Utility Heatmaps", sub: "Blueprint 1" },
@@ -25,21 +27,86 @@ export default function App() {
   const [dPreset, setDPreset] = useState<DossierPreset | null>(null);
   const [activePreset, setActivePreset] = useState<string | null>(null);
 
-  const judge = useCallback((key: string) => {
+  const [tourStep, setTourStep] = useState<number | null>(null);
+  const [introSeen, setIntroSeen] = useState(false);
+
+  const syncUrl = useCallback((preset: string | null, v: View, tour: number | null) => {
+    if (typeof window === "undefined") return;
+    const q = buildRoute({ preset, view: v, tour: tour !== null, tourStep: tour ?? 0 });
+    window.history.replaceState(null, "", window.location.pathname + q);
+  }, []);
+
+  /** Apply a judge preset; "target" overrides the view the preset opens by default. */
+  const applyPreset = useCallback((key: PresetKey, target?: View | null, preview = false) => {
+    const p = presetByKey(key)!;
     const n = Date.now();
     setActivePreset(key);
-    if (key === "self") {
-      setDPreset({ focus: "cloud9", opponent: null, self: true, nonce: n });
-      setView("dossier");
-      return;
+    if (p.key === "self") {
+      setDPreset({ focus: "cloud9", opponent: null, self: true, preview, nonce: n });
+    } else {
+      const gc = p.focus === "cloud9_gc";
+      setUPreset({ team: p.opponentId, opponent: p.focusId, map: p.map, compare: "teams", nonce: n });
+      setDPreset({ focus: gc ? "cloud9_gc" : "cloud9", opponent: p.opponentId, preview, nonce: n });
+      setOPreset({ team: p.opponentId ?? p.focusId, nonce: n });
     }
-    const gc = key === "fq";
-    const opp = { nrg: "97", g2: "96", sen: "1079", fq: "52324" }[key] ?? null;
-    const focus = gc ? "3429" : "79";
-    setUPreset({ team: opp, opponent: focus, map: gc ? "lotus" : undefined, compare: "teams", nonce: n });
-    setDPreset({ focus: gc ? "cloud9_gc" : "cloud9", opponent: opp, nonce: n });
-    setOPreset({ team: opp ?? focus, nonce: n });
-    setView("utility");
+    setView(target ?? defaultViewFor(p));
+  }, []);
+
+  const judge = useCallback((key: string) => {
+    const p = presetByKey(key);
+    if (!p) return;
+    setTourStep(null);
+    applyPreset(p.key);
+    syncUrl(p.key, defaultViewFor(p), null);
+  }, [applyPreset, syncUrl]);
+
+  const goTour = useCallback((i: number) => {
+    const step = Math.max(0, Math.min(i, TOUR_STEPS.length - 1));
+    const st = TOUR_STEPS[step];
+    setTourStep(step);
+    setIntroSeen(true);
+    if (st.preset) applyPreset(st.preset, st.view, !!st.preview);
+    else {
+      setActivePreset(null);
+      if (step === 0) {
+        // reset the utility view to the default Cloud9 / Haven landing state
+        setUPreset({ team: "79", opponent: "97", map: "haven", compare: "off", nonce: Date.now() });
+      }
+      setView(st.view);
+    }
+    syncUrl(st.preset, st.view, step);
+    if (typeof window !== "undefined") window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [applyPreset, syncUrl]);
+
+  const exitTour = useCallback(() => {
+    setTourStep(null);
+    syncUrl(activePreset, view, null);
+  }, [activePreset, view, syncUrl]);
+
+  const openTab = useCallback((v: View) => {
+    setView(v);
+    setTourStep(null);
+    syncUrl(activePreset, v, null);
+  }, [activePreset, syncUrl]);
+
+  // Deep links: ?tour=1[&step=N], ?preset=nrg[&view=dossier], ?view=teams
+  useEffect(() => {
+    const route = parseRoute(window.location.search);
+    const id = window.setTimeout(() => {
+      if (route.tour) {
+        goTour(parseTourStep(window.location.search, TOUR_STEPS.length));
+        return;
+      }
+      if (route.preset) {
+        applyPreset(route.preset, route.view);
+        syncUrl(route.preset, route.view ?? defaultViewFor(presetByKey(route.preset)!), null);
+      } else if (route.view) {
+        setView(route.view);
+      }
+    }, 0);
+    return () => window.clearTimeout(id);
+    // run once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   return (
@@ -62,7 +129,7 @@ export default function App() {
               <button
                 key={t.id}
                 type="button"
-                onClick={() => setView(t.id)}
+                onClick={() => openTab(t.id)}
                 className={"rounded-lg border px-3 py-1.5 text-left transition " + (view === t.id ? "border-cyan/60 bg-cyan/10 text-ink" : "border-transparent text-muted hover:text-ink")}
               >
                 <div className="text-sm font-medium leading-tight">{t.label}</div>
@@ -82,6 +149,7 @@ export default function App() {
               <button
                 key={k}
                 type="button"
+                aria-pressed={activePreset === k}
                 onClick={() => judge(k)}
                 className={"rounded-full border px-2.5 py-1 text-[11px] font-medium transition " + (activePreset === k ? "border-cyan bg-cyan text-[#04121c]" : "border-line2 text-muted hover:border-cyan/60 hover:text-ink")}
               >
@@ -101,6 +169,12 @@ export default function App() {
           <span><span className="text-ink">{data.meta.counts.teams}</span> teams · <span className="text-ink">{data.meta.counts.players}</span> players</span>
           <span>Official GRID data · patches {data.meta.patch_range[0]}–{data.meta.patch_range[1]}</span>
         </div>
+      )}
+
+      {tourStep !== null ? (
+        <JudgeTourBar step={tourStep} onStep={goTour} onExit={exitTour} />
+      ) : (
+        !introSeen && !activePreset && view === "utility" && <JudgeIntro onStart={() => goTour(0)} />
       )}
 
       <main className="pt-1">

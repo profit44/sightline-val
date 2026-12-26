@@ -1,13 +1,14 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import type { CoreData } from "@/lib/data";
 import type { Insight } from "@/lib/types";
 import { buildBrief, INSIGHT_ACTION, INSIGHT_LABEL } from "@/lib/brief";
 import { cap, downloadText, frac, pct } from "@/lib/format";
 import { Badge, Panel, Seg, Stat } from "./ui";
+import { headToHeadNote, insightCaveats } from "@/lib/rigor";
 
-export interface DossierPreset { focus?: "cloud9" | "cloud9_gc"; opponent?: string | null; self?: boolean; nonce: number }
+export interface DossierPreset { focus?: "cloud9" | "cloud9_gc"; opponent?: string | null; self?: boolean; preview?: boolean; nonce: number }
 type FocusKey = "cloud9" | "cloud9_gc";
 
 export default function DossierView({
@@ -21,12 +22,21 @@ export default function DossierView({
   const [focusKey, setFocusKey] = useState<FocusKey>("cloud9");
   const [oppId, setOppId] = useState<string | null>("97");
   const [showPreview, setShowPreview] = useState(false);
+  const previewRef = useRef<HTMLDivElement>(null);
+  // When the judge walkthrough opens the brief preview, bring it into view.
+  useEffect(() => {
+    if (preset?.preview && showPreview) {
+      const id = window.setTimeout(() => previewRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }), 150);
+      return () => window.clearTimeout(id);
+    }
+  }, [preset, showPreview]);
 
   const [seenPreset, setSeenPreset] = useState<number | null>(null);
   if (preset && preset.nonce !== seenPreset) {
     setSeenPreset(preset.nonce);
     if (preset.focus) setFocusKey(preset.focus);
     if (preset.opponent !== undefined) setOppId(preset.opponent);
+    if (preset.preview !== undefined) setShowPreview(preset.preview);
   }
 
   const side = data.scouting[focusKey];
@@ -38,8 +48,8 @@ export default function DossierView({
   const oppOps = opp ? data.ops.teams.find((t) => t.team_id === opp.opponent_team_id) : undefined;
 
   const brief = useMemo(
-    () => buildBrief({ focus, focusOps, side, opponent: opp, generatedAt: data.meta.generated_at.slice(0, 10) }),
-    [focus, focusOps, side, opp, data.meta.generated_at],
+    () => buildBrief({ focus, focusOps, side, opponent: opp, generatedAt: data.meta.generated_at.slice(0, 10), opponentTeam: oppTeam }),
+    [focus, focusOps, side, opp, oppTeam, data.meta.generated_at],
   );
 
   const switchFocus = (k: FocusKey) => {
@@ -105,17 +115,24 @@ export default function DossierView({
               </div>
               <div className="grid gap-3 md:grid-cols-2">
                 {opp.recommendations.map((r, i) => (
-                  <InsightCard key={i} insight={r} index={i} />
+                  <InsightCard key={i} insight={r} index={i} sides={oppTeam ? { attack: oppTeam.attack.win_rate, defense: oppTeam.defense.win_rate } : undefined} />
                 ))}
               </div>
               {opp.recommendations.length <= 2 && <p className="mt-3 text-[11px] text-amber-300">Small head-to-head sample: treat these notes as descriptive.</p>}
+              {opp.recommendations.length > 2 && headToHeadNote(opp.head_to_head.maps) && (
+                <p className="mt-3 text-[11px] text-amber-300">{headToHeadNote(opp.head_to_head.maps)}</p>
+              )}
             </Panel>
             <div className="space-y-4">
               {oppTeam && (
                 <Panel title={opp.opponent + " profile"}>
                   <div className="grid grid-cols-2 gap-2">
                     <Stat label="Map win" value={pct(oppTeam.map_win_rate)} sub={frac(oppTeam.map_wins, oppTeam.maps)} />
-                    <Stat label="Round win" value={pct(oppTeam.round_win_rate)} sub={frac(oppTeam.round_wins, oppTeam.rounds)} />
+                    <Stat
+                      label="Round win"
+                      value={pct(oppTeam.round_win_rate)}
+                      sub={frac(oppTeam.round_wins, oppTeam.rounds) + (oppTeam.round_win_ci95 ? " · 95% CI " + pct(oppTeam.round_win_ci95[0]) + "–" + pct(oppTeam.round_win_ci95[1]) : "")}
+                    />
                     <Stat label="Attack" value={pct(oppTeam.attack.win_rate)} sub={frac(oppTeam.attack.wins, oppTeam.attack.rounds)} accent="#f97316" />
                     <Stat label="Defense" value={pct(oppTeam.defense.win_rate)} sub={frac(oppTeam.defense.wins, oppTeam.defense.rounds)} accent="#00AEEF" />
                     <Stat label="Opening duel" value={pct(oppTeam.opening_duel.opening_duel_win_rate)} sub={frac(oppTeam.opening_duel.opening_kills, oppTeam.opening_duel.rounds_with_opening_kill)} />
@@ -170,9 +187,11 @@ export default function DossierView({
       )}
 
       {showPreview && (
+        <div ref={previewRef} className="scroll-mt-28">
         <Panel title="Brief preview (Markdown)">
           <pre className="num max-h-[480px] overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-[#0b111d] p-3 text-xs">{brief}</pre>
         </Panel>
+        </div>
       )}
       <p className="text-[11px] text-muted">{data.scouting.notes}</p>
     </div>
@@ -184,7 +203,8 @@ const TONE: Record<string, string> = {
   opening_duel: "border-l-emerald-400", anti_eco: "border-l-amber-400", eco: "border-l-amber-400", post_plant: "border-l-sky-400",
 };
 
-function InsightCard({ insight: r, index, self }: { insight: Insight; index: number; self?: boolean }) {
+function InsightCard({ insight: r, index, self, sides }: { insight: Insight; index: number; self?: boolean; sides?: { attack: number | null; defense: number | null } }) {
+  const caveats = self ? [] : insightCaveats(r, sides);
   return (
     <div className={"rounded-lg border border-line border-l-4 bg-panel2 p-3 " + (TONE[r.type] ?? "border-l-slate-500")}>
       <div className="flex items-center justify-between">
@@ -193,6 +213,9 @@ function InsightCard({ insight: r, index, self }: { insight: Insight; index: num
       </div>
       <p className="mt-1 text-sm leading-snug">{r.text}</p>
       {!self && INSIGHT_ACTION[r.type] && <p className="mt-1.5 text-[11px] text-muted">▸ {INSIGHT_ACTION[r.type]}</p>}
+      {caveats.map((c) => (
+        <p key={c} className="mt-1 text-[11px] text-amber-300/90">⚠ {c}</p>
+      ))}
     </div>
   );
 }
